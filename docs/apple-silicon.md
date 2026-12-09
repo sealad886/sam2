@@ -56,8 +56,10 @@ Async JPEG input is normalized to float32 before transfer. MPS video frames
 default to CPU storage; explicit choices remain authoritative.
 
 The shared MP4 path/bytes loader uses PyAV, which has native Apple Silicon
-wheels. Notebook and demo extras both request it. Generated colored clips test
-RGB/frame order, source dimensions, resizing, normalization and CPU/MPS storage.
+wheels. Notebook and demo extras now require PyAV 15 or later so the demo can
+read decoded-frame rotation metadata and preserve rotated upload dimensions.
+Generated colored clips test RGB/frame order, source dimensions, resizing,
+normalization and CPU/MPS storage.
 A [fresh real-checkpoint MP4 run](validation/apple-silicon-mp4.json) with native
 Hiera and PyAV 19.0.2 used three frames re-encoded from the bundled bedroom MP4.
 Both objects, all frames and reset/reuse passed; minimum CPU/MPS IoU was 0.999770.
@@ -78,7 +80,8 @@ PyTorch 2.14.1/TorchVision 0.29.1/PyAV 19.0.2. It includes safe-default rejectio
 trusted NumPy checkpoint loading, a real CPU Adam/GradScaler save/resume followed
 by an equivalent optimizer update, and real two-rank CPU Gloo object exchange
 through memory/filesystem gather and disk/memory broadcast. The installed wheel
-also passed decoder/backbone regressions with the minimum PyAV 13.0.0.
+also passed decoder/backbone regressions with the then-minimum PyAV 13.0.0.
+Those measurements predate the demo rotation repair and its PyAV 15 minimum.
 
 A separate [full CPU training smoke](validation/pytorch-2.14.1-cpu-training.json)
 loaded the tiny checkpoint into `SAM2Train`, with all 38,962,498 parameters
@@ -124,6 +127,43 @@ and PyAV to include training-state and decoder contracts. Accelerator tests skip
 when hardware is unavailable. Hosted Linux/macOS CI covers minimum/current
 PyTorch and a separate CPU checkpoint workload. Hardware skips do not qualify an
 accelerator.
+
+## Maintainer release checklist
+
+Before publishing a fork release, a maintainer must run the following command
+on a trusted physical Apple Silicon Mac, from the clean committed source
+revision intended for release. Install `.[dev,interactive-demo]` and `pytest`,
+keep the official tiny checkpoint available, and select the project's Python
+environment first:
+
+```bash
+env -u PYTORCH_ENABLE_MPS_FALLBACK python -m tools.qualify_release \
+  --output-dir /tmp/sam2-release-qualification
+```
+
+Use a new output directory for each attempt, outside the source checkout.
+The command rejects a dirty checkout, fallback settings, non-Apple-Silicon
+hosts, virtual GPU reports and unavailable MPS. It checks real MPS allocation,
+arithmetic and synchronization before running the complete test suite and the
+existing CPU/MPS tiny-checkpoint image, automatic-mask and repeated-video
+qualification. Its mask agreement, session and retained-allocation gates are
+unchanged. Only unavailable CUDA hardware may be skipped; missing optional
+dependencies and MPS skips fail this release checklist.
+
+Retain `receipt.json`, `tests.xml`, `tests.log`, `inference.json` and
+`inference.log` with the release's validation evidence. A passing receipt
+identifies the source commit/tree, checkpoint hash, runtime, reported GPU,
+executed test count, CUDA skips and quality results. Source and checkpoint
+changes during the run invalidate the result. A failed attempt keeps its
+failed receipt and available logs; it cannot overwrite an earlier attempt.
+
+Confirm that the receipt's commit matches the final release revision and that
+the fork's required hosted checks pass before publishing. Repeat qualification
+after source changes. Hosted macOS jobs and their hardware skips do not satisfy
+this manual gate. Do not expose a personal self-hosted runner to arbitrary
+public pull-request code. The command neither changes GitHub settings nor
+creates tags, packages or releases; release publication remains a separate
+maintainer action. CUDA and larger or longer workloads need their own evidence.
 
 CUDA extension compilation/execution, CUDA training, compiled VOS, larger
 checkpoints, long clips and complete notebook sessions remain unqualified on
