@@ -9,12 +9,15 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from sam2 import sam2_video_predictor
+from sam2 import sam2_video_predictor, sam2_video_predictor_legacy
 
 
+@pytest.mark.parametrize("module", [sam2_video_predictor, sam2_video_predictor_legacy])
 @pytest.mark.parametrize("backend", ["cpu", "cuda", "mps"])
 @pytest.mark.parametrize("offload", [None, False, True])
-def test_video_frame_storage_default_and_override(monkeypatch, backend, offload):
+def test_video_frame_storage_default_and_override(
+    monkeypatch, module, backend, offload
+):
     predictor = SimpleNamespace(
         device=torch.device(backend),
         image_size=8,
@@ -26,11 +29,9 @@ def test_video_frame_storage_default_and_override(monkeypatch, backend, offload)
         options.update(kwargs)
         return torch.zeros(2, 3, 8, 8), 6, 8
 
-    monkeypatch.setattr(sam2_video_predictor, "load_video_frames", load_frames)
+    monkeypatch.setattr(module, "load_video_frames", load_frames)
     arguments = {} if offload is None else {"offload_video_to_cpu": offload}
-    state = sam2_video_predictor.SAM2VideoPredictor.init_state(
-        predictor, "unused", **arguments
-    )
+    state = module.SAM2VideoPredictor.init_state(predictor, "unused", **arguments)
     expected = backend == "mps" if offload is None else offload
     assert state["offload_video_to_cpu"] is expected
     assert options["offload_video_to_cpu"] is expected
