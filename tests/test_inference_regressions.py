@@ -154,3 +154,21 @@ def test_video_propagation_can_clear_memory_around_conditioning_frames(tracked_v
     assert torch.isfinite(masks).all()
     for outputs in state["output_dict_per_obj"].values():
         assert set(outputs["non_cond_frame_outputs"]) == set(range(8, 24))
+
+
+@pytest.mark.parametrize("backend", ["cpu", pytest.param("mps", marks=pytest.mark.mps)])
+def test_propagation_before_first_prompt_accepts_offloaded_memory(tmp_path, backend):
+    predictor = build_sam2_video_predictor(
+        "configs/sam2.1/sam2.1_hiera_t.yaml",
+        device=backend,
+        hydra_overrides_extra=["++model.image_size=64"],
+    )
+    for index in range(3):
+        Image.new("RGB", (8, 6), (30 + index, 40, 60)).save(
+            tmp_path / f"{index:05d}.jpg"
+        )
+    state = predictor.init_state(tmp_path, offload_state_to_cpu=True)
+    predictor.add_new_mask(state, 1, 101, torch.ones(6, 8))
+    results = list(predictor.propagate_in_video(state, start_frame_idx=0))
+    assert [index for index, _, _ in results] == [0, 1, 2]
+    assert all(ids == [101] and masks.isfinite().all() for _, ids, masks in results)
