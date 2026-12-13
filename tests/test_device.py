@@ -107,6 +107,36 @@ def test_builder_cpu_override_is_respected(monkeypatch, fake_model, builder):
 @pytest.mark.parametrize(
     "builder", [builders.build_sam2, builders.build_sam2_video_predictor]
 )
+def test_postprocessing_defaults_preserve_override_order(monkeypatch, builder):
+    model = InferenceModel()
+    instantiate = Mock(return_value=model)
+    monkeypatch.setattr(builders, "instantiate", instantiate)
+    override = (
+        "++model.sam_mask_decoder_extra_args.dynamic_multimask_stability_thresh=0.5"
+    )
+    extra = [override]
+    for enabled, threshold in [(False, 0.5), (True, 0.98)]:
+        builder(
+            "configs/sam2.1/sam2.1_hiera_t.yaml",
+            device="cpu",
+            hydra_overrides_extra=extra,
+            apply_postprocessing=enabled,
+        )
+        cfg = instantiate.call_args.args[0]
+        assert (
+            cfg.sam_mask_decoder_extra_args.dynamic_multimask_stability_thresh
+            == threshold
+        )
+        if builder is builders.build_sam2_video_predictor:
+            assert cfg.get("fill_hole_area", 0) == (8 if enabled else 0)
+        else:
+            assert "fill_hole_area" not in cfg
+        assert extra == [override]
+
+
+@pytest.mark.parametrize(
+    "builder", [builders.build_sam2, builders.build_sam2_video_predictor]
+)
 def test_non_cuda_encoder_compilation_is_rejected_before_construction(
     monkeypatch, builder
 ):

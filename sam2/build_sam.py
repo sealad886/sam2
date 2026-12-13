@@ -69,6 +69,14 @@ HF_MODEL_ID_TO_FILENAMES = {
 }
 
 
+# Fall back to multiple masks when a single mask is unstable.
+_DYNAMIC_MULTIMASK_OVERRIDES = [
+    "++model.sam_mask_decoder_extra_args.dynamic_multimask_via_stability=true",
+    "++model.sam_mask_decoder_extra_args.dynamic_multimask_stability_delta=0.05",
+    "++model.sam_mask_decoder_extra_args.dynamic_multimask_stability_thresh=0.98",
+]
+
+
 def build_sam2(
     config_file,
     ckpt_path=None,
@@ -78,26 +86,11 @@ def build_sam2(
     apply_postprocessing=True,
     **kwargs,
 ):
-
     device = get_device(device)
     if apply_postprocessing:
         hydra_overrides_extra = hydra_overrides_extra.copy()
-        hydra_overrides_extra += [
-            # dynamically fall back to multi-mask if the single mask is not stable
-            "++model.sam_mask_decoder_extra_args.dynamic_multimask_via_stability=true",
-            "++model.sam_mask_decoder_extra_args.dynamic_multimask_stability_delta=0.05",
-            "++model.sam_mask_decoder_extra_args.dynamic_multimask_stability_thresh=0.98",
-        ]
-    # Read config and init model
-    cfg = compose(config_name=config_file, overrides=hydra_overrides_extra)
-    OmegaConf.resolve(cfg)
-    _check_compile_device(cfg, device)
-    model = instantiate(cfg.model, _recursive_=True)
-    _load_checkpoint(model, ckpt_path)
-    model = model.to(device)
-    if mode == "eval":
-        model.eval()
-    return model
+        hydra_overrides_extra += _DYNAMIC_MULTIMASK_OVERRIDES
+    return _build_model(config_file, ckpt_path, device, mode, hydra_overrides_extra)
 
 
 def build_sam2_video_predictor(
@@ -124,19 +117,17 @@ def build_sam2_video_predictor(
 
     if apply_postprocessing:
         hydra_overrides_extra = hydra_overrides_extra.copy()
-        hydra_overrides_extra += [
-            # dynamically fall back to multi-mask if the single mask is not stable
-            "++model.sam_mask_decoder_extra_args.dynamic_multimask_via_stability=true",
-            "++model.sam_mask_decoder_extra_args.dynamic_multimask_stability_delta=0.05",
-            "++model.sam_mask_decoder_extra_args.dynamic_multimask_stability_thresh=0.98",
-            # the sigmoid mask logits on interacted frames with clicks in the memory encoder so that the encoded masks are exactly as what users see from clicking
+        hydra_overrides_extra += _DYNAMIC_MULTIMASK_OVERRIDES + [
+            # Match the masks users see after prompting with clicks.
             "++model.binarize_mask_from_pts_for_mem_enc=true",
             # fill small holes in the low-res masks up to `fill_hole_area` (before resizing them to the original video resolution)
             "++model.fill_hole_area=8",
         ]
     hydra_overrides.extend(hydra_overrides_extra)
+    return _build_model(config_file, ckpt_path, device, mode, hydra_overrides)
 
-    # Read config and init model
+
+def _build_model(config_file, ckpt_path, device, mode, hydra_overrides):
     cfg = compose(config_name=config_file, overrides=hydra_overrides)
     OmegaConf.resolve(cfg)
     _check_compile_device(cfg, device)
